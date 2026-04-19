@@ -1,13 +1,12 @@
 """
-============================================================
-  Analyse Numérique et Applications — M2 Génie Informatique 2025-2026
-  ─────────────────────────────────────────────────────────
-  Contenu :
-    1. Spline Quadratique C¹ — sans SymPy (NumPy)
-    2. Spline Quadratique C¹ — avec SymPy (valeurs exactes)
-    3. Comparaison des durées NumPy vs SymPy
-    4. Méthodes itératives : Jacobi · Gauss-Seidel · Relaxation
-============================================================
+Application Streamlit — Analyse Numérique et Applications
+M2 Génie Informatique 2025-2026
+
+Imports :
+    spline_pur          → SplineQuadratique, Position, EvaluerSpline
+    spline_numpy        → SplineQuadratique_numpy, TracerSpline_numpy
+    spline_sympy        → SplineQuadratique_sympy, ExpressionsSymboliques, EvaluerSpline_sympy
+    methodes_iteratives → algorithme_general, est_diagonale_dominante
 """
 
 import streamlit as st
@@ -19,214 +18,33 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import time
 
+# ── Imports inter-modules ────────────────────────────────
+from spline_pur  import SplineQuadratique, Position, EvaluerSpline
+from spline_numpy import SplineQuadratique_numpy
+from spline_sympy import (SplineQuadratique_sympy,
+                           ExpressionsSymboliques,
+                           EvaluerSpline_sympy)
+from methodes_iteratives import algorithme_general, est_diagonale_dominante
+
+# ══════════════════════════════════════════════════════════
+#  CONFIGURATION
+# ══════════════════════════════════════════════════════════
+
 st.set_page_config(
     page_title="Analyse Numérique — M2 GI 2025-2026",
     page_icon="📐",
     layout="wide",
 )
 
-# ══════════════════════════════════════════════════════════
-#  ALGORITHMES — SPLINE QUADRATIQUE
-# ══════════════════════════════════════════════════════════
-
-def spline_numpy(x, y, z0=0.0):
-    """
-    Construction de la spline quadratique C¹ — NumPy.
-
-    Récurrence (cours) :
-        h[i]   = x[i+1] - x[i]
-        z[i+1] = 2*(y[i+1]-y[i])/h[i] - z[i]
-
-    Entrées : x[0..n], y[0..n], z0 (condition libre)
-    Sorties : z[0..n], h[0..n-1]  (np.array)
-    """
-    x = np.array(x, dtype=float)
-    y = np.array(y, dtype=float)
-    n = len(x) - 1
-    h = np.zeros(n)
-    z = np.zeros(n + 1)
-    z[0] = z0
-    for i in range(n):
-        h[i]   = x[i+1] - x[i]
-        z[i+1] = 2 * (y[i+1] - y[i]) / h[i] - z[i]
-    return z, h
-
-
-def position(x, X):
-    """
-    Trouve i tel que x[i] <= X < x[i+1].
-
-    Algorithme du cours (boucle while) :
-        i = 0
-        tant que i < n-1 et X > x[i+1] : i += 1
-    """
-    n = len(x) - 1
-    if X < x[0] or X > x[n]:
-        raise ValueError(f"X={X} hors de [{x[0]}, {x[n]}]")
-    i = 0
-    while i < n - 1 and X > x[i + 1]:
-        i += 1
-    return i
-
-
-def evaluer_numpy(x, y, z, h, X):
-    """
-    Évalue S(X) — formule du cours :
-        S_i(X) = a[i]*dx² + z[i]*dx + y[i]
-        où dx = X - x[i],  a[i] = (z[i+1]-z[i]) / (2*h[i])
-    """
-    i  = position(x, X)
-    dx = X - x[i]
-    return 0.5 * (z[i + 1] - z[i]) / h[i] * dx**2 + z[i] * dx + y[i]
-
-
-def spline_sympy_build(x, y, z0=0):
-    """
-    Construction de la spline quadratique C¹ — SymPy.
-    Même algorithme que spline_numpy mais avec sp.Rational
-    → coefficients exacts (fractions).
-
-    Entrées : x[0..n], y[0..n], z0
-    Sorties : z, h, x_s, y_s  (listes de sp.Rational)
-    """
-    n   = len(x) - 1
-    x_s = [sp.Rational(v).limit_denominator(10000) for v in x]
-    y_s = [sp.Rational(v).limit_denominator(10000) for v in y]
-    h   = [sp.Integer(0)] * n
-    z   = [sp.Integer(0)] * (n + 1)
-    z[0] = sp.Rational(z0).limit_denominator(10000)
-    for i in range(n):
-        h[i]   = x_s[i + 1] - x_s[i]
-        z[i+1] = 2 * (y_s[i+1] - y_s[i]) / h[i] - z[i]
-    return z, h, x_s, y_s
-
-
-def expressions_symboliques(x_s, y_s, z, h):
-    """Génère les expressions SymPy exactes de chaque morceau S_i(x)."""
-    t     = sp.Symbol('x')
-    n     = len(h)
-    exprs = []
-    for i in range(n):
-        a    = sp.Rational(1, 2) * (z[i+1] - z[i]) / h[i]
-        expr = sp.expand(a * (t - x_s[i])**2 + z[i] * (t - x_s[i]) + y_s[i])
-        exprs.append(expr)
-    return exprs
-
-
-# ══════════════════════════════════════════════════════════
-#  ALGORITHMES — MÉTHODES ITÉRATIVES  Ax = b
-# ══════════════════════════════════════════════════════════
-
-def schema_jacobi(A, b, x):
-    n     = len(b)
-    x_new = np.zeros(n)
-    for i in range(n):
-        s = sum(A[i][j] * x[j] for j in range(n) if j != i)
-        x_new[i] = (b[i] - s) / A[i][i]
-    return x_new
-
-
-def schema_gauss_seidel(A, b, x):
-    n     = len(b)
-    x_new = x.copy()
-    for i in range(n):
-        s1 = sum(A[i][j] * x_new[j] for j in range(i))
-        s2 = sum(A[i][j] * x[j]     for j in range(i + 1, n))
-        x_new[i] = (b[i] - s1 - s2) / A[i][i]
-    return x_new
-
-
-def schema_relaxation(A, b, x, omega):
-    n     = len(b)
-    x_new = x.copy()
-    for i in range(n):
-        s1   = sum(A[i][j] * x_new[j] for j in range(i))
-        s2   = sum(A[i][j] * x[j]     for j in range(i + 1, n))
-        x_gs = (b[i] - s1 - s2) / A[i][i]
-        x_new[i] = (1 - omega) * x[i] + omega * x_gs
-    return x_new
-
-
-def algorithme_general(A, b, x0, eps, it_max, schema="Jacobi", coeff=0.0):
-    """
-    Résout Ax = b par méthode itérative.
-
-    Algorithme (cours) :
-        x  ← x0,  nb ← 0
-        tant que ||Ax - b|| > ε  et  nb < it_max :
-            x = Schema(A, b, x)
-            nb += 1
-
-    schema : "Jacobi" | "Gauss-Seidel" | "Relaxation"
-    coeff  : ω = 1 + coeff  (uniquement pour Relaxation)
-    """
-    x         = x0.copy().astype(float)
-    nb        = 0
-    residuals = []
-    omega     = 1.0 + coeff
-    t0        = time.perf_counter()
-
-    while True:
-        res = np.linalg.norm(np.dot(A, x) - b)
-        residuals.append(res)
-        if res <= eps or nb >= it_max:
-            break
-        if   schema == "Jacobi":       x = schema_jacobi(A, b, x)
-        elif schema == "Gauss-Seidel": x = schema_gauss_seidel(A, b, x)
-        elif schema == "Relaxation":   x = schema_relaxation(A, b, x, omega)
-        nb += 1
-
-    t1 = time.perf_counter()
-    return {
-        "schema"        : schema,
-        "omega"         : omega if schema == "Relaxation" else None,
-        "solution"      : x,
-        "residuals"     : residuals,
-        "nb_iterations" : nb,
-        "res_finale"    : residuals[-1] if residuals else None,
-        "converge"      : (residuals[-1] <= eps) if residuals else False,
-        "temps_ms"      : (t1 - t0) * 1000,
-    }
-
-
-# ══════════════════════════════════════════════════════════
-#  PROBLÈMES PRÉDÉFINIS
-# ══════════════════════════════════════════════════════════
-
-PROBLEMES = {
-    "3×3 — Tridiagonal (cours)": {
-        "A": np.array([[ 4., -1.,  0.],
-                       [-1.,  4., -1.],
-                       [ 0., -1.,  4.]], dtype=float),
-        "b": np.array([3., 2., 3.], dtype=float),
-    },
-    "4×4 — Diagonale strictement dominante": {
-        "A": np.array([[10., -1.,  2.,  0.],
-                       [-1., 11., -1.,  3.],
-                       [ 2., -1., 10., -1.],
-                       [ 0.,  3., -1.,  8.]], dtype=float),
-        "b": np.array([6., 25., -11., 15.], dtype=float),
-    },
-    "2×2 — Simple": {
-        "A": np.array([[4., 1.],
-                       [2., 3.]], dtype=float),
-        "b": np.array([9., 8.], dtype=float),
-    },
-}
-for _p in PROBLEMES.values():
-    _p["x_exact"] = np.linalg.solve(_p["A"], _p["b"])
-
-
-# ══════════════════════════════════════════════════════════
-#  INTERFACE — EN-TÊTE
-# ══════════════════════════════════════════════════════════
-
 st.title("📐 Analyse Numérique et Applications")
-st.caption("M2 Génie Informatique 2025-2026  ·  "
-           "Spline Quadratique C¹  ·  NumPy vs SymPy  ·  "
-           "Jacobi · Gauss-Seidel · Relaxation")
+st.caption(
+    "M2 Génie Informatique 2025-2026  ·  "
+    "Spline Quadratique C¹  ·  NumPy vs SymPy  ·  "
+    "Jacobi · Gauss-Seidel · Relaxation"
+)
 
-algo = st.sidebar.radio(
+# ── Navigation ───────────────────────────────────────────
+page = st.sidebar.radio(
     "Navigation",
     [
         "🔵 Spline — sans SymPy",
@@ -236,17 +54,16 @@ algo = st.sidebar.radio(
     ],
 )
 
-
-# ──────────────────────────────────────────────────────────
-#  HELPER : saisie des nœuds (partagée par les deux splines)
-# ──────────────────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════
+#  HELPER : saisie des nœuds
+# ══════════════════════════════════════════════════════════
 
 DEFAULTS_X = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
 DEFAULTS_Y = [0.0, 0.8, 0.9, 0.1, -0.8, -1.0, -0.5, 0.3, 0.7, 0.2]
 
 
 def saisie_noeuds(prefix: str):
-    """Renvoie (x_arr, y_arr, z0) depuis la sidebar + les colonnes."""
+    """Saisie interactive des nœuds via sidebar + colonnes."""
     st.sidebar.markdown("---")
     st.sidebar.subheader("⚙️ Nœuds")
     nb = int(st.sidebar.number_input("Nombre de nœuds", 2, 10, 6, key=f"nb_{prefix}"))
@@ -269,58 +86,60 @@ def saisie_noeuds(prefix: str):
         st.error("❌ Les abscisses doivent être strictement croissantes.")
         st.stop()
 
-    return np.array(x_vals), np.array(y_vals), z0
+    return x_vals, y_vals, z0
 
 
 # ══════════════════════════════════════════════════════════
-#  1. SPLINE SANS SYMPY
+#  1. SPLINE SANS SYMPY  (spline_pur + spline_numpy)
 # ══════════════════════════════════════════════════════════
 
-if algo == "🔵 Spline — sans SymPy":
+if page == "🔵 Spline — sans SymPy":
 
-    st.header("🔵 Spline Quadratique C¹ — Sans SymPy (NumPy)")
+    st.header("🔵 Spline Quadratique C¹ — Sans SymPy")
+    st.caption("Modules utilisés : `spline_pur.py` · `spline_numpy.py`")
 
-    with st.expander("📖 Algorithme (cours)", expanded=False):
+    with st.expander("📖 Algorithme (cours)"):
         st.markdown("""
 ```
 Entrée : x[0..n], y[0..n], z0
   Pour i = 0 à n-1 :
       h[i]   = x[i+1] - x[i]
-      z[i+1] = 2*(y[i+1]-y[i])/h[i] - z[i]
-
+      z[i+1] = 2*(y[i+1]-y[i]) / h[i] - z[i]
   Pour chaque morceau i :
-      a[i] = (z[i+1] - z[i]) / (2*h[i])
+      a[i]   = (z[i+1] - z[i]) / (2*h[i])
       S_i(x) = a[i]*(x-x[i])² + z[i]*(x-x[i]) + y[i]
 ```
 """)
-        st.latex(r"z_{i+1} = \frac{2\,(y_{i+1}-y_i)}{h_i} - z_i")
-        st.latex(r"S_i(x) = \frac{z_{i+1}-z_i}{2\,h_i}(x-x_i)^2 + z_i(x-x_i) + y_i")
+        st.latex(r"z_{i+1} = \frac{2(y_{i+1}-y_i)}{h_i} - z_i")
+        st.latex(r"S_i(x) = \frac{z_{i+1}-z_i}{2h_i}(x-x_i)^2 + z_i(x-x_i) + y_i")
 
-    x_arr, y_arr, z0 = saisie_noeuds("np")
-    n = len(x_arr) - 1
+    x_vals, y_vals, z0 = saisie_noeuds("np")
+    n = len(x_vals) - 1
 
+    # Construction via spline_numpy (np.array / np.zeros)
     t0 = time.perf_counter()
-    z, h = spline_numpy(x_arr, y_arr, z0)
+    z_np, h_np = SplineQuadratique_numpy(x_vals, y_vals, z0)
     t1 = time.perf_counter()
-    duree_np = (t1 - t0) * 1e6
+    duree = (t1 - t0) * 1e6
 
     st.markdown("---")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Nœuds",    len(x_arr))
+    c1.metric("Nœuds",    len(x_vals))
     c2.metric("Morceaux", n)
     c3.metric("z₀",       z0)
-    c4.metric("Durée construction", f"{duree_np:.3f} µs")
+    c4.metric("Durée construction", f"{duree:.3f} µs")
     st.markdown("---")
 
     tab_c, tab_t, tab_e = st.tabs(["📈 Courbe", "🔢 Coefficients", "🔍 Évaluation"])
 
     with tab_c:
         fig, ax = plt.subplots(figsize=(10, 5))
+        x_arr = np.array(x_vals); y_arr = np.array(y_vals)
         for i in range(n):
             x_seg = np.linspace(x_arr[i], x_arr[i+1], 200)
             dx    = x_seg - x_arr[i]
-            a     = 0.5 * (z[i+1] - z[i]) / h[i]
-            y_seg = a * dx**2 + z[i] * dx + y_arr[i]
+            a     = 0.5 * (z_np[i+1] - z_np[i]) / h_np[i]
+            y_seg = a * dx**2 + z_np[i] * dx + y_arr[i]
             ax.plot(x_seg, y_seg, linewidth=2, label=f"$S_{i}(x)$")
         ax.scatter(x_arr, y_arr, color='red', zorder=5, s=70,
                    edgecolors='white', linewidths=1.2, label='Nœuds')
@@ -329,51 +148,47 @@ Entrée : x[0..n], y[0..n], z0
         ax.set_xlabel('x'); ax.set_ylabel('S(x)')
         ax.set_title('Spline Quadratique C¹ — NumPy')
         ax.legend(fontsize=8); ax.grid(True, linestyle=':', alpha=0.4)
-        plt.tight_layout()
-        st.pyplot(fig); plt.close()
+        plt.tight_layout(); st.pyplot(fig); plt.close()
 
     with tab_t:
-        st.subheader("Tableau des coefficients")
         df = pd.DataFrame({
-            "i"                            : list(range(n)),
-            "x[i]"                         : x_arr[:-1],
-            "x[i+1]"                       : x_arr[1:],
-            "h[i]"                         : h,
-            "z[i]"                         : z[:-1],
-            "z[i+1]"                       : z[1:],
-            "a[i] = (z[i+1]-z[i])/(2h[i])": 0.5 * (z[1:] - z[:-1]) / h,
+            "i"      : list(range(n)),
+            "x[i]"   : x_arr[:-1],
+            "x[i+1]" : x_arr[1:],
+            "h[i]"   : h_np,
+            "z[i]"   : z_np[:-1],
+            "z[i+1]" : z_np[1:],
+            "a[i]"   : 0.5 * (z_np[1:] - z_np[:-1]) / h_np,
         })
         st.dataframe(df.style.format("{:.6f}"), use_container_width=True)
 
     with tab_e:
-        st.subheader("Évaluation en un point X")
-        X_eval = st.slider("X", float(x_arr[0]), float(x_arr[-1]),
-                           float((x_arr[0] + x_arr[-1]) / 2), step=0.01, key="sl_np")
-        X_clamp = min(X_eval, float(x_arr[-1]) - 1e-12)
-        i_pos   = position(x_arr.tolist(), X_clamp)
-        S_val   = evaluer_numpy(x_arr.tolist(), y_arr.tolist(), z.tolist(), h.tolist(), X_clamp)
+        X_eval  = st.slider("X", float(x_arr[0]), float(x_arr[-1]),
+                            float((x_arr[0] + x_arr[-1]) / 2), step=0.01, key="sl_np")
+        X_c     = min(X_eval, float(x_arr[-1]) - 1e-12)
+        # EvaluerSpline importée de spline_pur
+        S_val   = EvaluerSpline(x_vals, y_vals, z_np.tolist(), h_np.tolist(), X_c)
+        i_pos   = Position(x_vals, X_c)
         st.success(f"**S({X_eval:.4f}) = {S_val:.8f}**")
-        st.info(f"Morceau i = {i_pos}  →  [{x_arr[i_pos]:.2g}, {x_arr[i_pos+1]:.2g}]")
+        st.info(f"Morceau i = {i_pos}  →  [{x_vals[i_pos]:.2g}, {x_vals[i_pos+1]:.2g}]")
 
         with st.expander("📖 Détail du calcul"):
-            dx = X_clamp - x_arr[i_pos]
-            a  = 0.5 * (z[i_pos+1] - z[i_pos]) / h[i_pos]
+            dx = X_c - x_vals[i_pos]
+            a  = 0.5 * (z_np[i_pos+1] - z_np[i_pos]) / h_np[i_pos]
             st.markdown(f"""
-- dx = {X_eval:.4f} − {x_arr[i_pos]:.4f} = **{dx:.4f}**
-- a[i] = (z[i+1]−z[i])/(2h[i]) = **{a:.6f}**
-- a·dx² = {a*dx**2:.6f}
-- z[i]·dx = {z[i_pos]*dx:.6f}
-- y[i] = {y_arr[i_pos]:.6f}
+- **dx** = {X_c:.4f} − {x_vals[i_pos]:.4f} = **{dx:.4f}**
+- **a[i]** = (z[i+1]−z[i])/(2·h[i]) = **{a:.6f}**
+- a·dx² = {a*dx**2:.6f}   |   z[i]·dx = {z_np[i_pos]*dx:.6f}   |   y[i] = {y_vals[i_pos]:.6f}
 - **S(X) = {S_val:.8f}**
 """)
 
         st.subheader("Vérification aux nœuds")
         errs = []
-        for j in range(len(x_arr)):
-            T = float(x_arr[j]) if x_arr[j] < x_arr[-1] else float(x_arr[j]) - 1e-12
-            s = evaluer_numpy(x_arr.tolist(), y_arr.tolist(), z.tolist(), h.tolist(), T)
-            errs.append({"i": j, "x[i]": x_arr[j], "y[i]": y_arr[j],
-                         "S(x[i])": round(s, 8), "erreur": abs(s - y_arr[j])})
+        for j in range(len(x_vals)):
+            T = x_vals[j] if x_vals[j] < x_vals[-1] else x_vals[j] - 1e-12
+            s = EvaluerSpline(x_vals, y_vals, z_np.tolist(), h_np.tolist(), T)
+            errs.append({"i": j, "x[i]": x_vals[j], "y[i]": y_vals[j],
+                         "S(x[i])": round(s, 8), "erreur": abs(s - y_vals[j])})
         st.dataframe(
             pd.DataFrame(errs).style.format(
                 {"x[i]": "{:.4f}", "y[i]": "{:.4f}", "S(x[i])": "{:.8f}", "erreur": "{:.2e}"}
@@ -383,77 +198,107 @@ Entrée : x[0..n], y[0..n], z0
 
 
 # ══════════════════════════════════════════════════════════
-#  2. SPLINE AVEC SYMPY
+#  2. SPLINE AVEC SYMPY  (spline_pur + spline_sympy)
 # ══════════════════════════════════════════════════════════
 
-elif algo == "🟣 Spline — avec SymPy":
+elif page == "🟣 Spline — avec SymPy":
 
-    st.header("🟣 Spline Quadratique C¹ — Avec SymPy (valeurs exactes)")
+    st.header("🟣 Spline Quadratique C¹ — Avec SymPy")
+    st.caption("Modules utilisés : `spline_pur.py` · `spline_sympy.py`")
 
-    with st.expander("📖 Algorithme (cours) — version SymPy", expanded=False):
+    with st.expander("📖 Différence avec la version NumPy"):
         st.markdown("""
-Même algorithme que la version NumPy, mais chaque valeur est convertie
-en `sp.Rational` pour obtenir des **coefficients exacts** (fractions).
-```
-x_s[i] = Rational(x[i])
-y_s[i] = Rational(y[i])
-z[i+1] = 2*(y_s[i+1]-y_s[i]) / h[i] - z[i]   ← fraction exacte
+Même algorithme, mais les valeurs flottantes sont remplacées par `sp.Rational` :
+
+| Version | Type de valeur | Précision |
+|---|---|---|
+| NumPy   | `float64`      | ~15 décimales (approché) |
+| SymPy   | `sp.Rational`  | Fraction exacte (arbitraire) |
+
+```python
+# NumPy :  h[i] = x[i+1] - x[i]          → float64
+# SymPy :  h[i] = Rational(x[i+1]) - Rational(x[i])  → fraction exacte
 ```
 """)
-        st.latex(r"z_{i+1} = \frac{2\,(y_{i+1}-y_i)}{h_i} - z_i")
-        st.latex(r"S_i(x) = \frac{z_{i+1}-z_i}{2\,h_i}(x-x_i)^2 + z_i(x-x_i) + y_i")
 
-    x_arr, y_arr, z0 = saisie_noeuds("sp")
-    n = len(x_arr) - 1
+    x_vals, y_vals, z0 = saisie_noeuds("sp")
+    n = len(x_vals) - 1
 
     t0 = time.perf_counter()
-    z_s, h_s, x_s, y_s = spline_sympy_build(x_arr.tolist(), y_arr.tolist(), z0)
+    z_s, h_s, x_s, y_s = SplineQuadratique_sympy(x_vals, y_vals, z0)
     t1 = time.perf_counter()
-    duree_sp = (t1 - t0) * 1e6
+    duree = (t1 - t0) * 1e6
 
     st.markdown("---")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Nœuds",    len(x_arr))
+    c1.metric("Nœuds",    len(x_vals))
     c2.metric("Morceaux", n)
     c3.metric("z₀",       z0)
-    c4.metric("Durée construction", f"{duree_sp:.3f} µs")
+    c4.metric("Durée construction", f"{duree:.3f} µs")
     st.markdown("---")
 
-    tab_s, tab_t = st.tabs(["🔣 Expressions symboliques", "🔢 Coefficients exacts"])
+    tab_s, tab_t, tab_e = st.tabs(
+        ["🔣 Expressions symboliques", "🔢 Coefficients exacts", "🔍 Évaluation exacte"]
+    )
 
     with tab_s:
         st.subheader("Expressions S_i(x) — formes exactes")
-        exprs = expressions_symboliques(x_s, y_s, z_s, h_s)
+        exprs = ExpressionsSymboliques(x_s, y_s, z_s, h_s)
         for i, expr in enumerate(exprs):
             st.markdown(f"**$S_{i}(x)$ sur $[{float(x_s[i]):.2g},\\ {float(x_s[i+1]):.2g}]$**")
             st.latex(sp.latex(expr))
 
     with tab_t:
-        st.subheader("Coefficients exacts (fractions SymPy)")
         rows = []
         for i in range(n):
             a = sp.Rational(1, 2) * (z_s[i+1] - z_s[i]) / h_s[i]
             rows.append({
-                "i"      : i,
-                "h[i]"   : str(h_s[i]),
-                "z[i]"   : str(z_s[i]),
-                "z[i+1]" : str(z_s[i+1]),
-                "a[i]"   : str(a),
-                "a[i] ≈" : float(a),
+                "i"       : i,
+                "h[i]"    : str(h_s[i]),
+                "z[i]"    : str(z_s[i]),
+                "z[i+1]"  : str(z_s[i+1]),
+                "a[i]"    : str(a),
+                "a[i] ≈"  : float(a),
             })
         df = pd.DataFrame(rows)
         st.dataframe(df.style.format({"a[i] ≈": "{:.8f}"}), use_container_width=True)
-        st.caption("Les colonnes h, z, a affichent des fractions **exactes**.")
+        st.caption("h, z, a : fractions **exactes** (SymPy). Colonne 'a[i] ≈' : valeur décimale.")
+
+    with tab_e:
+        X_eval = st.slider("X", float(x_s[0]), float(x_s[-1]),
+                           float((float(x_s[0]) + float(x_s[-1])) / 2),
+                           step=0.01, key="sl_sp")
+        X_c = min(X_eval, float(x_s[-1]) - 1e-12)
+        # EvaluerSpline_sympy importée de spline_sympy
+        s_exact = EvaluerSpline_sympy(x_s, y_s, z_s, h_s, X_c)
+        st.success(f"**S({X_eval:.4f}) = {sp.latex(s_exact)}**  ≈  {float(s_exact):.8f}")
+
+        st.subheader("Vérification aux nœuds (valeurs exactes)")
+        errs = []
+        for j in range(len(x_vals)):
+            T = x_vals[j] if x_vals[j] < x_vals[-1] else x_vals[j] - 1e-12
+            s = EvaluerSpline_sympy(x_s, y_s, z_s, h_s, T)
+            errs.append({"i": j, "x[i]": x_vals[j], "y[i]": y_vals[j],
+                         "S(x[i]) exact": str(s),
+                         "S(x[i]) ≈": float(s),
+                         "erreur": abs(float(s) - y_vals[j])})
+        st.dataframe(
+            pd.DataFrame(errs).style.format({"S(x[i]) ≈": "{:.8f}", "erreur": "{:.2e}"}),
+            use_container_width=True,
+        )
 
 
 # ══════════════════════════════════════════════════════════
 #  3. COMPARAISON DES DURÉES
 # ══════════════════════════════════════════════════════════
 
-elif algo == "⚡ Comparaison des durées":
+elif page == "⚡ Comparaison des durées":
 
     st.header("⚡ Comparaison des durées — NumPy vs SymPy")
-    st.markdown("Même algorithme, deux implémentations : **NumPy** (flottants) vs **SymPy** (fractions exactes).")
+    st.markdown(
+        "**Même algorithme**, deux implémentations : "
+        "`spline_numpy.py` (float64) vs `spline_sympy.py` (fractions exactes)."
+    )
 
     st.sidebar.markdown("---")
     st.sidebar.subheader("⚙️ Benchmark")
@@ -462,137 +307,151 @@ elif algo == "⚡ Comparaison des durées":
     X_BM = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
     Y_BM = [0.0, 0.8, 0.9, 0.1, -0.8, -1.0]
 
-    st.info(f"Nœuds de référence : x = {X_BM}   y = {Y_BM}")
+    st.info(f"Nœuds de référence : x = {X_BM}   |   y = {Y_BM}")
     st.info(f"Chaque construction est répétée **{nb_rep}** fois pour stabiliser la mesure.")
 
     if st.button("▶  Lancer le benchmark", type="primary"):
 
         with st.spinner("Calcul en cours…"):
 
-            # ── NumPy ──
+            # NumPy — SplineQuadratique_numpy (spline_numpy.py)
             t0 = time.perf_counter()
             for _ in range(nb_rep):
-                spline_numpy(X_BM, Y_BM, 0.0)
+                SplineQuadratique_numpy(X_BM, Y_BM, 0.0)
             t1 = time.perf_counter()
-            total_np  = (t1 - t0) * 1000          # ms total
-            moy_np    = total_np / nb_rep * 1000   # µs / appel
+            total_np = (t1 - t0) * 1000
+            moy_np   = total_np / nb_rep * 1000   # µs/appel
 
-            # ── SymPy ──
+            # SymPy — SplineQuadratique_sympy (spline_sympy.py)
             t0 = time.perf_counter()
             for _ in range(nb_rep):
-                spline_sympy_build(X_BM, Y_BM, 0.0)
+                SplineQuadratique_sympy(X_BM, Y_BM, 0.0)
             t1 = time.perf_counter()
-            total_sp  = (t1 - t0) * 1000
-            moy_sp    = total_sp / nb_rep * 1000
+            total_sp = (t1 - t0) * 1000
+            moy_sp   = total_sp / nb_rep * 1000
 
             ratio = moy_sp / moy_np if moy_np > 0 else float('inf')
 
-        # Métriques
         c1, c2, c3 = st.columns(3)
         c1.metric("NumPy — moy/appel",  f"{moy_np:.2f} µs")
         c2.metric("SymPy — moy/appel",  f"{moy_sp:.2f} µs")
-        c3.metric("Ratio SymPy / NumPy", f"× {ratio:.1f}")
+        c3.metric("Ratio SymPy/NumPy",  f"× {ratio:.1f}")
 
-        # ── Graphes ──────────────────────────────────────
+        # ── Graphes ──────────────────────────────────────────
         fig, axes = plt.subplots(1, 2, figsize=(13, 4))
 
-        # Bar chart
         ax = axes[0]
         bars = ax.bar(["NumPy", "SymPy"], [moy_np, moy_sp],
-                      color=["#60a5fa", "#a78bfa"], width=0.4, edgecolor="#e2e8f0")
+                      color=["#60a5fa", "#a78bfa"], width=0.4)
         for bar, val in zip(bars, [moy_np, moy_sp]):
             ax.text(bar.get_x() + bar.get_width() / 2,
                     bar.get_height() * 1.02,
                     f"{val:.2f} µs", ha="center", fontsize=11)
-        ax.set_ylabel("Durée moyenne par appel (µs)")
+        ax.set_ylabel("Durée moyenne / appel (µs)")
         ax.set_title("Temps moyen — construction de la spline")
         ax.grid(True, axis='y', linestyle=':', alpha=0.4)
 
-        # Courbe durée vs nombre de nœuds
-        ax2  = axes[1]
-        X_B  = list(range(15))
-        Y_B  = [0, 0.8, 0.9, 0.1, -0.8, -1.0, -0.5, 0.3, 0.7, 0.2, 0.5, -0.3, 0.6, 0.1, -0.4]
+        ax2   = axes[1]
+        X_B   = list(range(15))
+        Y_B   = [0, 0.8, 0.9, 0.1, -0.8, -1.0, -0.5, 0.3, 0.7, 0.2, 0.5, -0.3, 0.6, 0.1, -0.4]
         sizes = list(range(3, 13))
+        REPS  = 100
         t_np_s, t_sp_s = [], []
-        REPS = 100
         for nb in sizes:
             xb, yb = X_B[:nb], Y_B[:nb]
             t0 = time.perf_counter()
-            for _ in range(REPS): spline_numpy(xb, yb)
-            t_np_s.append((time.perf_counter() - t0) * 1e7 / REPS)   # µs
+            for _ in range(REPS): SplineQuadratique_numpy(xb, yb)
+            t_np_s.append((time.perf_counter() - t0) * 1e7 / REPS)
 
             t0 = time.perf_counter()
-            for _ in range(REPS): spline_sympy_build(xb, yb)
+            for _ in range(REPS): SplineQuadratique_sympy(xb, yb)
             t_sp_s.append((time.perf_counter() - t0) * 1e7 / REPS)
 
         ax2.plot(sizes, t_np_s, color="#60a5fa", marker='o', linewidth=2, label="NumPy")
         ax2.plot(sizes, t_sp_s, color="#a78bfa", marker='s', linewidth=2, label="SymPy")
         ax2.set_xlabel("Nombre de nœuds")
         ax2.set_ylabel("Durée moyenne (µs)")
-        ax2.set_title("Durée de construction selon le nombre de nœuds")
+        ax2.set_title("Durée selon le nombre de nœuds")
         ax2.legend(); ax2.grid(True, linestyle=':', alpha=0.4)
 
-        plt.tight_layout()
-        st.pyplot(fig); plt.close()
+        plt.tight_layout(); st.pyplot(fig); plt.close()
 
         # Tableau récapitulatif
         st.subheader("📋 Récapitulatif")
         df_res = pd.DataFrame({
-            "Méthode"                    : ["NumPy", "SymPy"],
-            "Répétitions"                : [nb_rep, nb_rep],
-            "Temps total (ms)"           : [f"{total_np:.4f}", f"{total_sp:.4f}"],
-            "Temps moyen / appel (µs)"   : [f"{moy_np:.4f}", f"{moy_sp:.4f}"],
-            "Type de valeurs"            : ["float64 (approché)", "Rational (exact)"],
-            "Précision"                  : ["~15 chiffres décimaux", "Arbitraire (exacte)"],
+            "Méthode"                  : ["NumPy", "SymPy"],
+            "Module"                   : ["spline_numpy.py", "spline_sympy.py"],
+            "Répétitions"              : [nb_rep, nb_rep],
+            "Temps total (ms)"         : [f"{total_np:.4f}", f"{total_sp:.4f}"],
+            "Temps moyen/appel (µs)"   : [f"{moy_np:.4f}", f"{moy_sp:.4f}"],
+            "Type de valeurs"          : ["float64 (approché)", "Rational (exact)"],
+            "Précision"                : ["~15 chiffres", "Arbitraire"],
         })
         st.dataframe(df_res, use_container_width=True)
 
         st.markdown(f"""
 **Analyse :**
 - SymPy est **{ratio:.0f}× plus lent** que NumPy pour construire la spline.
-- **NumPy** : arithmétique flottante 64-bit, très rapide, précision limitée à ~15 décimales.
-- **SymPy** : arithmétique symbolique exacte (fractions rationnelles), beaucoup plus lente.
-- **Conclusion** : NumPy est adapté aux calculs numériques courants.
-  SymPy est utile pour la vérification formelle, l'affichage symbolique et la pédagogie.
+- **NumPy** : arithmétique flottante 64-bit — rapide, précision ~15 décimales.
+- **SymPy** : fractions rationnelles exactes — lent, précision arbitraire.
+- **Conclusion** : NumPy pour le calcul numérique courant ; SymPy pour la vérification formelle.
 """)
 
 
 # ══════════════════════════════════════════════════════════
-#  4. MÉTHODES ITÉRATIVES
+#  4. MÉTHODES ITÉRATIVES  (methodes_iteratives.py)
 # ══════════════════════════════════════════════════════════
 
-elif algo == "🟢 Méthodes itératives":
+elif page == "🟢 Méthodes itératives":
 
     st.header("🟢 Méthodes itératives — Résolution de Ax = b")
+    st.caption("Module utilisé : `methodes_iteratives.py`")
 
-    with st.expander("📖 Algorithme général (cours)", expanded=False):
+    with st.expander("📖 Algorithme général (cours)"):
         st.markdown("""
 ```
 Entrées : A, b, x₀, ε, It_max, schema, coeff
-  x  ← x₀
-  nb ← 0
+  x  ← x₀,  nb ← 0
   tant que ||Ax - b|| > ε  ET  nb < It_max :
-      x = Schema(A, b, x)      ← Jacobi | Gauss-Seidel | Relaxation(ω=1+coeff)
+      x = Schema(A, b, x)
       nb += 1
 Sortie : x, nb_iterations, résidu_final, temps_calcul
 ```
 """)
 
-    # ── Sidebar ──────────────────────────────────────────
+    PROBLEMES = {
+        "3×3 — Tridiagonal (cours)": {
+            "A": np.array([[ 4., -1.,  0.],
+                           [-1.,  4., -1.],
+                           [ 0., -1.,  4.]], dtype=float),
+            "b": np.array([3., 2., 3.], dtype=float),
+        },
+        "4×4 — Diagonale dominante": {
+            "A": np.array([[10., -1.,  2.,  0.],
+                           [-1., 11., -1.,  3.],
+                           [ 2., -1., 10., -1.],
+                           [ 0.,  3., -1.,  8.]], dtype=float),
+            "b": np.array([6., 25., -11., 15.], dtype=float),
+        },
+        "2×2 — Simple": {
+            "A": np.array([[4., 1.], [2., 3.]], dtype=float),
+            "b": np.array([9., 8.], dtype=float),
+        },
+    }
+    for _p in PROBLEMES.values():
+        _p["x_exact"] = np.linalg.solve(_p["A"], _p["b"])
+
+    # Sidebar
     st.sidebar.markdown("---")
     st.sidebar.subheader("⚙️ Paramètres")
-
-    schema_def  = st.sidebar.selectbox("Schéma par défaut", ["Jacobi", "Gauss-Seidel", "Relaxation"])
-    coeff       = st.sidebar.number_input("Coeff. relaxation  (ω = 1 + coeff)",
-                                          min_value=-0.99, max_value=1.0, value=0.0, step=0.05)
+    schema_def    = st.sidebar.selectbox("Schéma", ["Jacobi", "Gauss-Seidel", "Relaxation"])
+    coeff         = st.sidebar.number_input("Coeff. relaxation (ω = 1+coeff)",
+                                            min_value=-0.99, max_value=1.0, value=0.0, step=0.05)
     st.sidebar.caption(f"ω = {1.0 + coeff:.2f}")
-
-    eps_exp = st.sidebar.slider("Exposant ε  (10^x)", -12, -1, -6)
-    eps     = 10 ** eps_exp
+    eps_exp       = st.sidebar.slider("Exposant ε  (10^x)", -12, -1, -6)
+    eps           = 10 ** eps_exp
     st.sidebar.caption(f"ε = {eps:.2e}")
-
-    it_max  = int(st.sidebar.number_input("Itérations max", 10, 5000, 200, step=10))
-
+    it_max        = int(st.sidebar.number_input("Itérations max", 10, 5000, 200, step=10))
     prob_name     = st.sidebar.selectbox("Problème", list(PROBLEMES.keys()))
     comparer_tous = st.sidebar.toggle("Comparer les 3 méthodes", value=True)
     varier_eps    = st.sidebar.toggle("Étude : faire varier ε",  value=False)
@@ -605,10 +464,15 @@ Sortie : x, nb_iterations, résidu_final, temps_calcul
     x_exact = prob["x_exact"]
 
     # Affichage du système
+    # Vérification diagonale dominante — fonction importée de methodes_iteratives
+    if est_diagonale_dominante(A):
+        st.success("✅ Matrice à diagonale strictement dominante → convergence garantie")
+    else:
+        st.warning("⚠️ Matrice NON diagonale dominante → convergence non garantie")
+
     c_A, c_b = st.columns([3, 2])
     with c_A:
-        st.subheader(prob_name)
-        st.write("**Matrice A :**")
+        st.write(f"**{prob_name} — Matrice A :**")
         st.dataframe(
             pd.DataFrame(A, columns=[f"x{j+1}" for j in range(n)],
                          index=[f"ligne {i+1}" for i in range(n)]),
@@ -618,47 +482,49 @@ Sortie : x, nb_iterations, résidu_final, temps_calcul
         st.write("**Vecteur b :**")
         st.dataframe(pd.DataFrame(b_vec, index=[f"b{i+1}" for i in range(n)], columns=["b"]),
                      use_container_width=True)
-        st.write("**Solution exacte (numpy.linalg.solve) :**")
+        st.write("**Solution exacte :**")
         st.dataframe(pd.DataFrame(x_exact, index=[f"x{i+1}" for i in range(n)], columns=["valeur"]),
                      use_container_width=True)
 
-    # ── Résolution ────────────────────────────────────────
     if run:
         st.markdown("---")
         st.subheader("📊 Résultats")
 
         schemas = ["Jacobi", "Gauss-Seidel", "Relaxation"] if comparer_tous else [schema_def]
         x0      = np.zeros(n)
-        resultats = {}
-        for sch in schemas:
-            c = coeff if sch == "Relaxation" else 0.0
-            resultats[sch] = algorithme_general(A, b_vec, x0, eps, it_max, schema=sch, coeff=c)
+        # algorithme_general importé de methodes_iteratives.py
+        resultats = {
+            sch: algorithme_general(A, b_vec, x0, eps, it_max,
+                                    schema=sch,
+                                    coeff=(coeff if sch == "Relaxation" else 0.0))
+            for sch in schemas
+        }
+
+        COLORS = {"Jacobi": "#60a5fa", "Gauss-Seidel": "#34d399", "Relaxation": "#f59e0b"}
 
         # Tableau comparatif
         st.subheader("📋 Tableau comparatif")
-        rows = []
-        for sch, r in resultats.items():
-            rows.append({
-                "Méthode"      : sch,
-                "Itérations"   : r["nb_iterations"],
-                "Résidu final" : f"{r['res_finale']:.4e}",
-                "Convergé"     : "✅ OUI" if r["converge"] else "❌ NON",
-                "Temps (ms)"   : f"{r['temps_ms']:.4f}",
-                "ω"            : f"{r['omega']:.2f}" if r["omega"] else "—",
-            })
+        rows = [{
+            "Méthode"      : sch,
+            "Itérations"   : r["nb_iterations"],
+            "Résidu final" : f"{r['res_finale']:.4e}",
+            "Convergé"     : "✅ OUI" if r["converge"] else "❌ NON",
+            "Temps (ms)"   : f"{r['temps_ms']:.4f}",
+            "ω"            : f"{r['omega']:.2f}" if r["omega"] else "—",
+        } for sch, r in resultats.items()]
         st.dataframe(pd.DataFrame(rows).set_index("Méthode"), use_container_width=True)
 
         # Solutions
         st.subheader("🎯 Solutions obtenues")
-        sol_data = {"Composante": [f"x{i+1}" for i in range(n)],
-                    "Exacte (numpy)": [f"{v:.8f}" for v in x_exact]}
-        for sch, r in resultats.items():
-            sol_data[sch] = [f"{v:.8f}" for v in r["solution"]]
+        sol_data = {
+            "Composante"    : [f"x{i+1}" for i in range(n)],
+            "Exacte (numpy)": [f"{v:.8f}" for v in x_exact],
+            **{sch: [f"{v:.8f}" for v in r["solution"]] for sch, r in resultats.items()}
+        }
         st.dataframe(pd.DataFrame(sol_data).set_index("Composante"), use_container_width=True)
 
         # Courbes de convergence
         st.subheader("📈 Courbes de convergence  ||Ax − b||₂")
-        COLORS = {"Jacobi": "#60a5fa", "Gauss-Seidel": "#34d399", "Relaxation": "#f59e0b"}
         fig, ax = plt.subplots(figsize=(10, 4))
         for sch, r in resultats.items():
             if r["residuals"]:
@@ -668,8 +534,7 @@ Sortie : x, nb_iterations, résidu_final, temps_calcul
         ax.set_xlabel("Itérations"); ax.set_ylabel("||Ax − b||₂")
         ax.set_title("Convergence des méthodes itératives")
         ax.legend(); ax.grid(True, linestyle=':', alpha=0.4)
-        plt.tight_layout()
-        st.pyplot(fig); plt.close()
+        plt.tight_layout(); st.pyplot(fig); plt.close()
 
         # Temps de calcul
         st.subheader("⏱ Temps de calcul")
@@ -683,17 +548,15 @@ Sortie : x, nb_iterations, résidu_final, temps_calcul
                      bar.get_height() + max(temps_vals) * 0.02,
                      f"{val:.4f} ms", ha="center", fontsize=10)
         ax2.set_ylabel("Temps (ms)")
-        ax2.set_title("Comparaison des temps de calcul")
+        ax2.set_title("Temps de calcul par méthode")
         ax2.grid(True, axis='y', linestyle=':', alpha=0.4)
-        plt.tight_layout()
-        st.pyplot(fig2); plt.close()
+        plt.tight_layout(); st.pyplot(fig2); plt.close()
 
-        # Meilleur algorithme
+        # Classement
         converges = {s: r for s, r in resultats.items() if r["converge"]}
         if converges:
             st.markdown("---")
             st.subheader("🏆 Classement")
-
             scores = {s: 0 for s in converges}
             for fn in [
                 lambda s: converges[s]["nb_iterations"],
@@ -702,10 +565,8 @@ Sortie : x, nb_iterations, résidu_final, temps_calcul
             ]:
                 for rang, s in enumerate(sorted(converges, key=fn)):
                     scores[s] += rang
-
-            podium   = sorted(converges, key=lambda s: scores[s])
+            podium    = sorted(converges, key=lambda s: scores[s])
             medailles = ["🥇", "🥈", "🥉"]
-
             cols = st.columns(len(podium))
             for idx, sch in enumerate(podium):
                 r = converges[sch]
@@ -713,13 +574,13 @@ Sortie : x, nb_iterations, résidu_final, temps_calcul
                     st.metric(f"{medailles[idx]} {sch}",
                               f"{r['nb_iterations']} it.",
                               f"résidu {r['res_finale']:.2e}")
-            st.success(f"Meilleur algorithme global : **{podium[0]}** (score = {scores[podium[0]]})")
+            st.success(f"Meilleur algorithme global : **{podium[0]}**")
 
         # Étude ε
         if varier_eps:
             st.markdown("---")
-            st.subheader("📉 Étude de convergence — variation de ε")
-            epsilons  = [10**e for e in range(-1, -10, -1)]
+            st.subheader("📉 Étude — variation de ε")
+            epsilons   = [10**e for e in range(-1, -10, -1)]
             etude_rows = []
             for ep in epsilons:
                 row = {"ε": f"{ep:.1e}"}
@@ -743,8 +604,7 @@ Sortie : x, nb_iterations, résidu_final, temps_calcul
             ax3.set_xlabel("ε"); ax3.set_ylabel("Nombre d'itérations")
             ax3.set_title("Itérations nécessaires selon ε")
             ax3.legend(); ax3.grid(True, linestyle=':', alpha=0.4)
-            plt.tight_layout()
-            st.pyplot(fig3); plt.close()
+            plt.tight_layout(); st.pyplot(fig3); plt.close()
 
         # Vérification Ax ≈ b
         with st.expander("🔍 Vérification Ax ≈ b"):
