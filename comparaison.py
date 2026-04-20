@@ -1,5 +1,6 @@
 """
-Comparaison des durées d'exécution — Sans SymPy vs Avec SymPy
+Comparaison de l'exécution de la Spline Quadratique C1
+  — Code sans SymPy  vs  Code avec SymPy
 M2 Génie Informatique 2025-2026 | Analyse Numérique et Applications
 """
 
@@ -13,16 +14,21 @@ import pandas as pd
 import time
 
 # ══════════════════════════════════════════════════════════
-#  ALGORITHMES (importés localement pour être autonome)
+#  CODE DE LA SPLINE — SANS SYMPY
 # ══════════════════════════════════════════════════════════
 
-def construire_sans_sympy(x, y, z0=0.0):
-    """Spline quadratique — NumPy (float64)."""
-    x = np.array(x, dtype=float)
-    y = np.array(y, dtype=float)
-    n = len(x) - 1
-    h = np.zeros(n)
-    z = np.zeros(n + 1)
+def spline_sans_sympy(x, y, z0=0.0):
+    """
+    Exécution de la spline quadratique C1 SANS SymPy.
+    Utilise des listes Python et des opérations flottantes.
+
+    Algorithme (cours) :
+        h[i]   = x[i+1] - x[i]
+        z[i+1] = 2*(y[i+1]-y[i]) / h[i] - z[i]
+    """
+    n    = len(x) - 1
+    h    = [0.0] * n
+    z    = [0.0] * (n + 1)
     z[0] = z0
     for i in range(n):
         h[i]   = x[i+1] - x[i]
@@ -30,8 +36,20 @@ def construire_sans_sympy(x, y, z0=0.0):
     return z, h
 
 
-def construire_avec_sympy(x, y, z0=0):
-    """Spline quadratique — SymPy (fractions exactes)."""
+# ══════════════════════════════════════════════════════════
+#  CODE DE LA SPLINE — AVEC SYMPY
+# ══════════════════════════════════════════════════════════
+
+def spline_avec_sympy(x, y, z0=0):
+    """
+    Exécution de la spline quadratique C1 AVEC SymPy.
+    Même algorithme, mais chaque valeur est un sp.Rational
+    → calculs exacts sur des fractions rationnelles.
+
+    Algorithme (cours) :
+        h[i]   = x[i+1] - x[i]          (fraction exacte)
+        z[i+1] = 2*(y[i+1]-y[i])/h[i] - z[i]   (fraction exacte)
+    """
     n   = len(x) - 1
     x_s = [sp.Rational(v).limit_denominator(10000) for v in x]
     y_s = [sp.Rational(v).limit_denominator(10000) for v in y]
@@ -44,13 +62,13 @@ def construire_avec_sympy(x, y, z0=0):
     return z, h, x_s, y_s
 
 
-def mesurer(fn, args, nb_rep):
-    """Exécute fn(*args) nb_rep fois et retourne le temps moyen en secondes."""
+def mesurer_temps(fn, args, nb_rep):
+    """Mesure le temps d'exécution moyen de fn(*args) sur nb_rep répétitions."""
     t0 = time.perf_counter()
     for _ in range(nb_rep):
         fn(*args)
     t1 = time.perf_counter()
-    return (t1 - t0) / nb_rep
+    return (t1 - t0) / nb_rep   # secondes
 
 
 # ══════════════════════════════════════════════════════════
@@ -58,101 +76,99 @@ def mesurer(fn, args, nb_rep):
 # ══════════════════════════════════════════════════════════
 
 st.set_page_config(
-    page_title="Comparaison NumPy vs SymPy",
+    page_title="Comparaison Spline",
     page_icon="⚡",
     layout="wide"
 )
 
-st.title("⚡ Comparaison des durées — Sans SymPy vs Avec SymPy")
-st.caption("Même algorithme, deux implémentations · M2 Génie Informatique 2025-2026")
+st.title("⚡ Comparaison de l'exécution — Spline Quadratique C¹")
+st.caption("Code sans SymPy  vs  Code avec SymPy · M2 Génie Informatique 2025-2026")
 
 st.markdown("""
-| | Sans SymPy | Avec SymPy |
+On exécute **le même algorithme de spline quadratique C¹** de deux façons :
+
+| | Code sans SymPy | Code avec SymPy |
 |---|---|---|
-| Type de valeur | `float64` | `sp.Rational` (fraction exacte) |
-| Fichier | `spline_sans_sympy.py` | `spline_avec_sympy.py` |
+| **Fichier** | `spline_sans_sympy.py` | `spline_avec_sympy.py` |
+| **Type de données** | Nombres flottants (`float`) | Fractions exactes (`sp.Rational`) |
+| **Résultat** | Valeurs approchées | Valeurs exactes |
+| **Vitesse** | Rapide | Lente |
 """)
 
 # ── Sidebar ───────────────────────────────────────────────
-st.sidebar.header("⚙️ Paramètres du benchmark")
+st.sidebar.header("⚙️ Paramètres")
 nb_rep = int(st.sidebar.number_input(
-    "Nombre de répétitions", min_value=50, max_value=3000, value=500, step=50
+    "Nombre de répétitions", min_value=10, max_value=2000, value=200, step=10
 ))
-st.sidebar.caption("Plus le nombre est élevé, plus la mesure est stable.")
+st.sidebar.caption("Le code est exécuté plusieurs fois pour obtenir une mesure stable.")
 
-# Nœuds de référence
+# Nœuds de référence (identiques pour les deux codes)
 X_REF = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
 Y_REF = [0.0, 0.8, 0.9, 0.1, -0.8, -1.0]
 
-st.info(f"Nœuds de référence : x = {X_REF}   |   y = {Y_REF}")
-st.info(f"Chaque algorithme est exécuté **{nb_rep}** fois pour stabiliser la mesure.")
+st.info(f"Nœuds utilisés (identiques pour les deux) : x = {X_REF}   |   y = {Y_REF}")
 
 # ── Lancer ────────────────────────────────────────────────
 if st.button("▶  Lancer la comparaison", type="primary", use_container_width=True):
 
-    with st.spinner("Calcul en cours…"):
-
-        moy_np = mesurer(construire_sans_sympy, (X_REF, Y_REF, 0.0), nb_rep)
-        moy_sp = mesurer(construire_avec_sympy, (X_REF, Y_REF, 0),   nb_rep)
-        ratio  = moy_sp / moy_np if moy_np > 0 else float('inf')
+    with st.spinner("Exécution des deux codes en cours…"):
+        t_sans = mesurer_temps(spline_sans_sympy, (X_REF, Y_REF, 0.0), nb_rep)
+        t_avec = mesurer_temps(spline_avec_sympy, (X_REF, Y_REF, 0),   nb_rep)
+        ratio  = t_avec / t_sans if t_sans > 0 else float('inf')
 
     # ── Métriques ─────────────────────────────────────────
     st.markdown("---")
     c1, c2, c3 = st.columns(3)
-    c1.metric("Sans SymPy (NumPy)",  f"{moy_np:.6f} s",  "float64")
-    c2.metric("Avec SymPy",          f"{moy_sp:.6f} s",  "Rational")
-    c3.metric("SymPy est plus lent", f"× {ratio:.1f}",   "ratio")
+    c1.metric("Sans SymPy",          f"{t_sans:.6f} s")
+    c2.metric("Avec SymPy",          f"{t_avec:.6f} s")
+    c3.metric("Code avec SymPy est plus lent de", f"× {ratio:.1f}")
     st.markdown("---")
 
-    # ── Graphe 1 : Bar chart ──────────────────────────────
+    # ── Graphe 1 : bar chart ──────────────────────────────
     fig, axes = plt.subplots(1, 2, figsize=(13, 5))
 
     ax1 = axes[0]
-    bars = ax1.bar(
-        ["Sans SymPy\n(NumPy)", "Avec SymPy"],
-        [moy_np, moy_sp],
-        color=["#60a5fa", "#a78bfa"],
-        width=0.45,
-        edgecolor="#e2e8f0",
-    )
-    for bar, val in zip(bars, [moy_np, moy_sp]):
+    couleurs = ["#60a5fa", "#a78bfa"]
+    labels   = ["Sans SymPy", "Avec SymPy"]
+    valeurs  = [t_sans, t_avec]
+    bars     = ax1.bar(labels, valeurs, color=couleurs, width=0.45, edgecolor="#e2e8f0")
+    for bar, val in zip(bars, valeurs):
         ax1.text(
             bar.get_x() + bar.get_width() / 2,
             bar.get_height() * 1.02,
             f"{val:.6f} s",
             ha="center", va="bottom", fontsize=11, fontweight="bold"
         )
-    ax1.set_ylabel("Durée moyenne par appel (s)", fontsize=11)
-    ax1.set_title(f"Durée moyenne — {nb_rep} répétitions", fontsize=12)
+    ax1.set_ylabel("Temps d'exécution moyen (s)", fontsize=11)
+    ax1.set_title(f"Temps d'exécution de la spline\n({nb_rep} répétitions, {len(X_REF)} nœuds)", fontsize=11)
     ax1.grid(True, axis='y', linestyle=':', alpha=0.5)
 
-    # ── Graphe 2 : Durée vs nombre de nœuds ──────────────
+    # ── Graphe 2 : évolution selon le nb de nœuds ────────
     ax2    = axes[1]
     X_BASE = list(range(15))
     Y_BASE = [0, 0.8, 0.9, 0.1, -0.8, -1.0,
                -0.5, 0.3, 0.7, 0.2, 0.5, -0.3, 0.6, 0.1, -0.4]
     sizes  = list(range(3, 13))
-    REPS   = 100
-    t_np_l, t_sp_l = [], []
-
+    REPS   = 50
+    t_ss_l, t_as_l = [], []
     for nb_n in sizes:
         xb = X_BASE[:nb_n]
         yb = Y_BASE[:nb_n]
-        t_np_l.append(mesurer(construire_sans_sympy, (xb, yb, 0.0), REPS))
-        t_sp_l.append(mesurer(construire_avec_sympy, (xb, yb, 0),   REPS))
+        t_ss_l.append(mesurer_temps(spline_sans_sympy, (xb, yb, 0.0), REPS))
+        t_as_l.append(mesurer_temps(spline_avec_sympy, (xb, yb, 0),   REPS))
 
-    ax2.plot(sizes, t_np_l, color="#60a5fa", marker='o',
-             linewidth=2, label="Sans SymPy (NumPy)")
-    ax2.plot(sizes, t_sp_l, color="#a78bfa", marker='s',
-             linewidth=2, label="Avec SymPy")
+    ax2.plot(sizes, t_ss_l, color="#60a5fa", marker='o', linewidth=2, label="Sans SymPy")
+    ax2.plot(sizes, t_as_l, color="#a78bfa", marker='s', linewidth=2, label="Avec SymPy")
     ax2.set_xlabel("Nombre de nœuds", fontsize=11)
-    ax2.set_ylabel("Durée moyenne (s)", fontsize=11)
-    ax2.set_title("Évolution selon le nombre de nœuds", fontsize=12)
+    ax2.set_ylabel("Temps d'exécution moyen (s)", fontsize=11)
+    ax2.set_title("Évolution du temps selon le nombre de nœuds", fontsize=11)
     ax2.legend(fontsize=10)
     ax2.grid(True, linestyle=':', alpha=0.5)
 
-    plt.suptitle("Comparaison des durées d'exécution — Spline Quadratique C¹",
-                 fontsize=13, fontweight='bold', y=1.02)
+    plt.suptitle(
+        "Comparaison de l'exécution de la Spline Quadratique C¹\nSans SymPy vs Avec SymPy",
+        fontsize=13, fontweight='bold'
+    )
     plt.tight_layout()
     st.pyplot(fig)
     plt.close()
@@ -160,49 +176,50 @@ if st.button("▶  Lancer la comparaison", type="primary", use_container_width=T
     # ── Tableau récapitulatif ─────────────────────────────
     st.subheader("📋 Tableau récapitulatif")
     df = pd.DataFrame({
-        "Implémentation"           : ["Sans SymPy (NumPy)", "Avec SymPy"],
-        "Fichier"                  : ["spline_sans_sympy.py", "spline_avec_sympy.py"],
-        "Répétitions"              : [nb_rep, nb_rep],
-        "Durée moyenne / appel (s)" : [f"{moy_np:.6f}", f"{moy_sp:.6f}"],
-        "Type de valeurs"          : ["float64 (approché)", "Rational (exact)"],
-        "Précision"                : ["~15 décimales", "Arbitraire (exacte)"],
+        "Code"                          : ["Sans SymPy", "Avec SymPy"],
+        "Fichier"                       : ["spline_sans_sympy.py", "spline_avec_sympy.py"],
+        "Répétitions"                   : [nb_rep, nb_rep],
+        "Temps moyen d'exécution (s)"   : [f"{t_sans:.6f}", f"{t_avec:.6f}"],
+        "Type de calcul"                : ["Flottant (approché)", "Fraction exacte"],
     })
     st.dataframe(df, use_container_width=True)
 
-    # ── Tableau : durée vs nb nœuds ───────────────────────
-    st.subheader("📋 Durée selon le nombre de nœuds")
+    # ── Tableau : évolution selon nb nœuds ───────────────
+    st.subheader("📋 Évolution selon le nombre de nœuds")
     df2 = pd.DataFrame({
-        "Nœuds"                      : sizes,
-        "Sans SymPy (s)"             : [f"{v:.6f}" for v in t_np_l],
-        "Avec SymPy (s)"             : [f"{v:.6f}" for v in t_sp_l],
-        "Ratio (SymPy / Sans SymPy)" : [f"× {s/n:.1f}" for s, n in zip(t_sp_l, t_np_l)],
+        "Nœuds"              : sizes,
+        "Sans SymPy (s)"     : [f"{v:.6f}" for v in t_ss_l],
+        "Avec SymPy (s)"     : [f"{v:.6f}" for v in t_as_l],
+        "Rapport (Avec/Sans)": [f"× {a/s:.1f}" for a, s in zip(t_as_l, t_ss_l)],
     })
     st.dataframe(df2, use_container_width=True)
 
     # ── Analyse ───────────────────────────────────────────
-    st.subheader("📝 Analyse")
+    st.subheader("📝 Analyse des résultats")
     st.markdown(f"""
-**Résultats pour {len(X_REF)} nœuds ({nb_rep} répétitions) :**
+**Résultats obtenus ({len(X_REF)} nœuds, {nb_rep} répétitions) :**
 
-- Sans SymPy (NumPy) : **{moy_np:.6f} s** par construction
-- Avec SymPy : **{moy_sp:.6f} s** par construction
-- SymPy est **{ratio:.0f} fois plus lent** que NumPy
+- Exécution **sans SymPy** : **{t_sans:.6f} s**
+- Exécution **avec SymPy** : **{t_avec:.6f} s**
+- Le code avec SymPy est **{ratio:.0f} fois plus lent**
 
-**Pourquoi cette différence ?**
+**Explication :**
 
-- **Sans SymPy** : NumPy utilise l'arithmétique flottante 64-bit du processeur.
-  Les opérations sont exécutées directement en mémoire — très rapide.
+Le code **sans SymPy** effectue les calculs avec des nombres flottants (`float`) :
+les opérations arithmétiques (+, −, ×, ÷) sont traitées directement par le processeur
+→ **très rapide**.
 
-- **Avec SymPy** : Chaque valeur est convertie en fraction rationnelle exacte (`sp.Rational`).
-  Les opérations (+, /, −) manipulent des fractions symboliques, ce qui demande
-  beaucoup plus de calculs que des flottants.
+Le code **avec SymPy** convertit chaque valeur en fraction rationnelle exacte (`sp.Rational`).
+Chaque opération construit une nouvelle fraction symbolique en mémoire, ce qui est
+beaucoup plus coûteux en temps de calcul → **beaucoup plus lent**.
 
-**Conclusion :** NumPy est adapté au calcul numérique courant.
-SymPy est utile pour obtenir des expressions exactes et vérifier formellement les résultats.
+**Conclusion :** pour un calcul numérique, le code sans SymPy est préférable.
+Le code avec SymPy est utile quand on a besoin de résultats **exacts** (pas d'arrondi)
+ou d'**expressions symboliques** (ex: affichage LaTeX des polynômes).
 """)
 
 else:
-    st.markdown("### Cliquez sur **▶ Lancer la comparaison** pour démarrer.")
+    st.info("Cliquez sur **▶ Lancer la comparaison** pour démarrer.")
 
 st.markdown("---")
 st.caption("M2 Génie Informatique 2025-2026 · Analyse Numérique et Applications")
