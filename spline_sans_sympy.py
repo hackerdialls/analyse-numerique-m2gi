@@ -115,7 +115,7 @@ if x_vals != sorted(x_vals) or len(set(round(v, 10) for v in x_vals)) != len(x_v
 t_debut = time.perf_counter()
 z, h    = construire_spline(x_vals, y_vals, z0)
 t_fin   = time.perf_counter()
-duree   = (t_fin - t_debut) * 1e6   # µs
+duree   = t_fin - t_debut   # secondes
 
 n     = len(x_vals) - 1
 x_arr = np.array(x_vals)
@@ -127,7 +127,7 @@ c1, c2, c3, c4 = st.columns(4)
 c1.metric("Nœuds",             nb)
 c2.metric("Morceaux",          n)
 c3.metric("z₀",                z0)
-c4.metric("Durée de calcul",   f"{duree:.4f} µs")
+c4.metric("Durée de calcul",   f"{duree:.6f} s")
 st.markdown("---")
 
 # ── Onglets ───────────────────────────────────────────────

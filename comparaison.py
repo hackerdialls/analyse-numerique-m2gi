@@ -45,12 +45,12 @@ def construire_avec_sympy(x, y, z0=0):
 
 
 def mesurer(fn, args, nb_rep):
-    """Exécute fn(*args) nb_rep fois et retourne le temps moyen en µs."""
+    """Exécute fn(*args) nb_rep fois et retourne le temps moyen en secondes."""
     t0 = time.perf_counter()
     for _ in range(nb_rep):
         fn(*args)
     t1 = time.perf_counter()
-    return (t1 - t0) / nb_rep * 1e6
+    return (t1 - t0) / nb_rep
 
 
 # ══════════════════════════════════════════════════════════
@@ -99,9 +99,9 @@ if st.button("▶  Lancer la comparaison", type="primary", use_container_width=T
     # ── Métriques ─────────────────────────────────────────
     st.markdown("---")
     c1, c2, c3 = st.columns(3)
-    c1.metric("Sans SymPy (NumPy)",  f"{moy_np:.4f} µs",  "float64")
-    c2.metric("Avec SymPy",          f"{moy_sp:.4f} µs",  "Rational")
-    c3.metric("SymPy est plus lent", f"× {ratio:.1f}",    "ratio")
+    c1.metric("Sans SymPy (NumPy)",  f"{moy_np:.6f} s",  "float64")
+    c2.metric("Avec SymPy",          f"{moy_sp:.6f} s",  "Rational")
+    c3.metric("SymPy est plus lent", f"× {ratio:.1f}",   "ratio")
     st.markdown("---")
 
     # ── Graphe 1 : Bar chart ──────────────────────────────
@@ -119,10 +119,10 @@ if st.button("▶  Lancer la comparaison", type="primary", use_container_width=T
         ax1.text(
             bar.get_x() + bar.get_width() / 2,
             bar.get_height() * 1.02,
-            f"{val:.4f} µs",
+            f"{val:.6f} s",
             ha="center", va="bottom", fontsize=11, fontweight="bold"
         )
-    ax1.set_ylabel("Durée moyenne par appel (µs)", fontsize=11)
+    ax1.set_ylabel("Durée moyenne par appel (s)", fontsize=11)
     ax1.set_title(f"Durée moyenne — {nb_rep} répétitions", fontsize=12)
     ax1.grid(True, axis='y', linestyle=':', alpha=0.5)
 
@@ -146,7 +146,7 @@ if st.button("▶  Lancer la comparaison", type="primary", use_container_width=T
     ax2.plot(sizes, t_sp_l, color="#a78bfa", marker='s',
              linewidth=2, label="Avec SymPy")
     ax2.set_xlabel("Nombre de nœuds", fontsize=11)
-    ax2.set_ylabel("Durée moyenne (µs)", fontsize=11)
+    ax2.set_ylabel("Durée moyenne (s)", fontsize=11)
     ax2.set_title("Évolution selon le nombre de nœuds", fontsize=12)
     ax2.legend(fontsize=10)
     ax2.grid(True, linestyle=':', alpha=0.5)
@@ -163,7 +163,7 @@ if st.button("▶  Lancer la comparaison", type="primary", use_container_width=T
         "Implémentation"           : ["Sans SymPy (NumPy)", "Avec SymPy"],
         "Fichier"                  : ["spline_sans_sympy.py", "spline_avec_sympy.py"],
         "Répétitions"              : [nb_rep, nb_rep],
-        "Durée moyenne / appel (µs)": [f"{moy_np:.4f}", f"{moy_sp:.4f}"],
+        "Durée moyenne / appel (s)" : [f"{moy_np:.6f}", f"{moy_sp:.6f}"],
         "Type de valeurs"          : ["float64 (approché)", "Rational (exact)"],
         "Précision"                : ["~15 décimales", "Arbitraire (exacte)"],
     })
@@ -173,8 +173,8 @@ if st.button("▶  Lancer la comparaison", type="primary", use_container_width=T
     st.subheader("📋 Durée selon le nombre de nœuds")
     df2 = pd.DataFrame({
         "Nœuds"                      : sizes,
-        "Sans SymPy (µs)"            : [f"{v:.4f}" for v in t_np_l],
-        "Avec SymPy (µs)"            : [f"{v:.4f}" for v in t_sp_l],
+        "Sans SymPy (s)"             : [f"{v:.6f}" for v in t_np_l],
+        "Avec SymPy (s)"             : [f"{v:.6f}" for v in t_sp_l],
         "Ratio (SymPy / Sans SymPy)" : [f"× {s/n:.1f}" for s, n in zip(t_sp_l, t_np_l)],
     })
     st.dataframe(df2, use_container_width=True)
@@ -184,8 +184,8 @@ if st.button("▶  Lancer la comparaison", type="primary", use_container_width=T
     st.markdown(f"""
 **Résultats pour {len(X_REF)} nœuds ({nb_rep} répétitions) :**
 
-- Sans SymPy (NumPy) : **{moy_np:.4f} µs** par construction
-- Avec SymPy : **{moy_sp:.4f} µs** par construction
+- Sans SymPy (NumPy) : **{moy_np:.6f} s** par construction
+- Avec SymPy : **{moy_sp:.6f} s** par construction
 - SymPy est **{ratio:.0f} fois plus lent** que NumPy
 
 **Pourquoi cette différence ?**
